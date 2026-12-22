@@ -10,6 +10,10 @@ import SwiftUI
 struct EditorView: NSViewRepresentable {
     @ObservedObject var doc: Document
 
+    /// This tab's caret, as the reading pane moves it. Given the text view here,
+    /// since nothing else can reach it.
+    let cursor: EditorCursor
+
     /// - Returns: The text view's delegate, which forwards edits to the document.
     func makeCoordinator() -> Coordinator { Coordinator(doc: doc) }
 
@@ -59,6 +63,7 @@ struct EditorView: NSViewRepresentable {
         ]
         textView.textContainerInset = NSSize(width: 16, height: 18)
         textView.string = doc.text
+        cursor.attach(textView)
 
         return scrollView
     }

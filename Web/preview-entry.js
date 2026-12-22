@@ -38,6 +38,7 @@ import yaml from 'highlight.js/lib/languages/yaml'
 
 import * as finder from './find.js'
 import * as outline from './outline.js'
+import { sourceLines, positionOf } from './source.js'
 
 // Registered explicitly rather than pulling highlight.js's "common" bundle:
 // this list is the one that ships, and it costs about a tenth of the full set.
@@ -95,6 +96,8 @@ md.use(texmath, {
     trust: false,
   },
 })
+// After texmath: it wraps texmath's display-maths rules.
+md.use(sourceLines)
 
 /**
  * Wraps top-level tables in their own scroll container.
@@ -247,6 +250,16 @@ function fragmentOf(link) {
 }
 
 /**
+ * The heading the last single click folded or opened, with the folds from
+ * before it, as `{heading, folds}`; null when that click folded nothing.
+ *
+ * A double-click begins with an ordinary click, which has already folded a
+ * heading by the time the double-click is known; this is what lets it be put
+ * back.
+ */
+let lastFold = null
+
+/**
  * Folds a heading that has been clicked, or opens the way to a link's target.
  *
  * One listener on the document, so it survives every render — the elements it
@@ -254,30 +267,76 @@ function fragmentOf(link) {
  * the larger target and the one people try first; the marker is there to say
  * that the target exists.
  *
+ * Only the first click of a double-click counts. The second would fold the
+ * heading straight back, or follow a link a second time.
+ *
  * @param {MouseEvent} event - The click.
  */
 function onClick(event) {
+  const repeated = event.detail > 1
+  if (!repeated) lastFold = null
+
   // A link is never a fold, even inside a heading. An in-page one is answered
   // here first: WebKit scrolls it itself, but it cannot scroll to something
   // that is not on the page, and this runs before the navigation.
   const link = event.target.closest('a')
   if (link) {
+    if (repeated) {
+      event.preventDefault()
+      return
+    }
     const target = link.hash && document.getElementById(fragmentOf(link))
     if (target) outline.reveal(target)
     return
   }
 
   const heading = event.target.closest('h1, h2, h3, h4, h5, h6')
-  if (!heading || heading.parentElement !== doc() || !heading.id) return
+  if (repeated || !heading || heading.parentElement !== doc() || !heading.id) return
   // A drag that selected the heading's text ends in a click too, and folding
   // the section out from under a selection is never what was meant.
   if (!window.getSelection().isCollapsed) return
   if (heading.classList.contains('bare')) return
 
+  lastFold = { heading, folds: outline.saved() }
   outline.toggle(heading, event.altKey)
 }
 
+/**
+ * The point a double-click landed on.
+ *
+ * @param {MouseEvent} event - The double-click.
+ * @returns {Range | null} The word WebKit selected, or a collapsed range at the
+ *   pointer when the double-click selected nothing there, as on an image.
+ */
+function clickedRange(event) {
+  const selection = window.getSelection()
+  if (selection.rangeCount && !selection.isCollapsed && selection.containsNode(event.target, true)) {
+    return selection.getRangeAt(0)
+  }
+  return document.caretRangeFromPoint(event.clientX, event.clientY)
+}
+
+/**
+ * Asks for the editor's caret to be put on what was double-clicked.
+ *
+ * A heading the first click folded is opened again first: the reader asked for
+ * its source, not for its section to be put away.
+ *
+ * @param {MouseEvent} event - The double-click.
+ */
+function onDoubleClick(event) {
+  if (lastFold && lastFold.heading === event.target.closest('h1, h2, h3, h4, h5, h6')) {
+    outline.restore(lastFold.folds, doc())
+  }
+  lastFold = null
+
+  const range = clickedRange(event)
+  const position = range && positionOf(range)
+  if (position) window.webkit?.messageHandlers?.showSource?.postMessage(position)
+}
+
 doc().addEventListener('click', onClick)
+doc().addEventListener('dblclick', onDoubleClick)
 
 /** The surface the Swift side drives. Nothing else is exported. */
 window.Context = {

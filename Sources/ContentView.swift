@@ -26,6 +26,7 @@ struct ContentView: View {
 
     @StateObject private var doc = Document()
     @StateObject private var find = FindModel()
+    @StateObject private var cursor = EditorCursor()
     @Environment(\.openWindow) private var openWindow
     @AppStorage(Prefs.editorVisible) private var editorVisible = false
     @AppStorage(Prefs.editorWidth) private var editorWidth: Double = 400
@@ -40,7 +41,7 @@ struct ContentView: View {
         // zero width. Branching on `editorVisible` here would tear down and
         // rebuild the WKWebView on every toggle, losing your place in the text.
         HStack(spacing: 0) {
-            EditorView(doc: doc)
+            EditorView(doc: doc, cursor: cursor)
                 .frame(width: editorVisible ? editorWidth : 0)
                 .opacity(editorVisible ? 1 : 0)
                 .disabled(!editorVisible)
@@ -49,7 +50,7 @@ struct ContentView: View {
 
             divider
 
-            PreviewView(doc: doc, find: find, zoom: zoom)
+            PreviewView(doc: doc, find: find, zoom: zoom, showSource: showSource)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // Over the pane, not above it: the page's own top padding means
                 // the bar usually covers nothing, and giving it a row of its own
@@ -102,6 +103,15 @@ struct ContentView: View {
             if let fileURL, doc.url != fileURL { doc.open(fileURL) }
         }
         .onChange(of: doc.url) { fileURL = doc.url }
+    }
+
+    /// Opens the editor if it is hidden and puts its caret on a double-clicked
+    /// position in the reading pane.
+    ///
+    /// - Parameter position: Where the double-click landed, in source terms.
+    private func showSource(_ position: SourcePosition) {
+        editorVisible = true
+        cursor.place(at: position)
     }
 
     /// The hairline between the panes, and the handle that resizes them.

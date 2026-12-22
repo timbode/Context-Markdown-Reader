@@ -20,6 +20,14 @@ Consequences:
   codesigning` finds none — so there is nothing to sign with and ad-hoc is as
   far as this build reaches. Buying into the Developer Program is the whole of
   the remaining work; the tooling is already here.
+- **The macOS 27 SDK cannot build the app without Xcode.** It turns SwiftUI's
+  `@State` into a macro, and the Command Line Tools ship no plugin to expand it
+  (`plugin for module 'SwiftUIMacros' not found`). The Tools that brought it
+  (27.2) still install the 26 SDK beside it, so `build.sh` switches to
+  `MacOSX26.sdk` whenever the default SDK is 27 or later, and a set `SDKROOT`
+  overrides that. When a Tools update drops the 26 SDK, the build stops with a
+  message rather than with eight compiler errors; the way on from there is
+  either Xcode or a `ContentView` without `@State`, which is used there once.
 - `swiftc` defaults to Swift 5 language mode, so strict concurrency is not
   enforced. That's why `MainActor.assumeIsolated` appears in delegate
   callbacks rather than a full actor-isolation refactor.
@@ -167,6 +175,57 @@ Two things reach into a fold and must open it:
 `apply` also fires an `outlinechange` event on `#doc`, which is what re-measures
 the scrollbar lanes: a block that was hidden has never been measured, and making
 that every caller's job is how it would come to be forgotten.
+
+## A double-click knows its source line, and guesses only the column
+
+Double-clicking the reading pane opens the editor with the clicked word selected
+in the source. `Web/source.js` writes each block's first source line onto its
+element as `data-source-line` (a markdown-it core rule over `token.map`, as VS
+Code's Markdown preview does). Inside a block the page still holds the source's
+hard wraps as `\n` in its text nodes, so counting them up to the clicked word
+gives the exact line. Only the column is a search: `SourcePosition.range(in:)`
+looks for the word on that line.
+
+Each of these broke a case in a fixture built to double-click every word:
+
+- A fence's `map[0]` is the ``` line. Its text starts a line lower, so the
+  stamp is one more.
+- texmath's display-maths rules and markdown-it's `html_block` rule never look
+  at a token's attributes. `keepingSourceLine` writes the stamp into the first
+  tag of their output.
+- A table row is one source line, but the renderer puts `\n` between its cells.
+  A `TR` counts no breaks.
+- The page loses line breaks and never gains them. A code span crossing a hard
+  wrap renders the break as a space (CommonMark says so), and a display formula
+  has none at all. So when the counted line lacks the word, Swift looks up to two
+  lines further down.
+- Lines are counted as markdown-it counts them (`\r\n`, `\r`, `\n`), not with
+  `NSString.lineRange`, which also breaks at U+2028, U+2029 and U+0085.
+
+Measured with a harness (not kept in the repo) that selects every word and fires
+a `dblclick`: the caret ended on the clicked word for 4431 of 4431 words in this
+file as it stood before this section, 1098 of 1098 in the README and 460 of 465
+in `Sample.md`. The five misses are KaTeX
+symbols and a footnote marker, whose rendered text is not in the source; they
+land at the start of the right line. The harness registers its own
+`WKScriptMessageHandler` named `showSource` and reads results straight back from
+`evaluateJavaScript`, which the CSP does not govern — for this, the PNG channel
+below is not needed.
+
+**A double-click is two clicks first.** By the time `dblclick` fires, the first
+click has already folded a heading or followed a link. `onClick` ignores clicks
+with `detail > 1`, so the second neither folds back nor navigates again, and
+`onDoubleClick` puts the folds back from `outline.saved()` — exactly, ⌥ and all.
+The first click on a link cannot be held back without delaying every click, so a
+double-clicked link is still followed once.
+
+**The hidden editor is laid out at zero width**, one character to a line, so a
+position scrolled to while it opens is meaningless at its final width.
+`EditorCursor` waits until the scroll view's frame has held still for 60 ms.
+Measured with a probe: SwiftUI animates the width in steps of about 16 ms, up to
+400pt after 0.22 s; the caret was placed at 0.30 s, centred at 0.50 of the
+visible height, and was still there a second later. With the editor already open
+it is placed at once.
 
 ## Testing anything that needs a click
 
