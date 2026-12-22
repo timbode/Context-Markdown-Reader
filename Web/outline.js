@@ -142,6 +142,27 @@ export function reveal(node) {
 }
 
 /**
+ * The folds as they stand, for `restore` to put back.
+ *
+ * @returns {Set<string>} A copy of the folded headings' ids.
+ */
+export function saved() {
+  return new Set(folded)
+}
+
+/**
+ * Puts back folds that `saved` took.
+ *
+ * @param {Set<string>} ids - The folded headings' ids, from `saved`.
+ * @param {HTMLElement} root - The rendered document. Mutated in place.
+ */
+export function restore(ids, root) {
+  folded.clear()
+  for (const id of ids) folded.add(id)
+  apply(root)
+}
+
+/**
  * Forgets every fold.
  *
  * Called when a different document is rendered: the ids belong to the file that

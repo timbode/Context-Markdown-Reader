@@ -19,9 +19,14 @@ struct PreviewView: NSViewRepresentable {
     /// Page zoom, 1.0 being actual size.
     var zoom: Double
 
+    /// Called with the source position of a double-click in the page.
+    var showSource: (SourcePosition) -> Void
+
     /// - Returns: The object that outlives view updates and so can remember what
     ///   has already been rendered.
-    func makeCoordinator() -> Coordinator { Coordinator(doc: doc, find: find) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(doc: doc, find: find, showSource: showSource)
+    }
 
     /// Builds the webview and starts loading the bundled page.
     ///
@@ -30,6 +35,7 @@ struct PreviewView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(context.coordinator, forURLScheme: Coordinator.scheme)
+        configuration.userContentController.add(context.coordinator, name: Coordinator.sourceMessage)
 
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
@@ -57,13 +63,16 @@ struct PreviewView: NSViewRepresentable {
     func updateNSView(_ webView: WKWebView, context: Context) {
         context.coordinator.doc = doc
         context.coordinator.find = find
+        context.coordinator.showSource = showSource
         if webView.pageZoom != zoom { webView.pageZoom = zoom }
         context.coordinator.render(doc.renderSource, from: doc.url, in: webView)
     }
 
     /// Owns everything that has to survive a view update: the load state, the
-    /// last-rendered source, and the handlers for links and local files.
-    final class Coordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler {
+    /// last-rendered source, and the handlers for links, local files and
+    /// double-clicks.
+    final class Coordinator: NSObject, WKNavigationDelegate, WKURLSchemeHandler,
+        WKScriptMessageHandler {
         /// Custom scheme for the document's own relative links and images. A
         /// custom scheme rather than `file://` because the page is loaded from
         /// the app bundle and must not be granted read access to the whole disk.
@@ -77,12 +86,21 @@ struct PreviewView: NSViewRepresentable {
         /// This tab's search, refreshed after every render.
         var find: FindModel
 
+        /// Where a double-click's source position goes.
+        var showSource: (SourcePosition) -> Void
+
+        /// The name the page posts a double-click's source position under, as
+        /// `window.webkit.messageHandlers.showSource`.
+        static let sourceMessage = "showSource"
+
         /// - Parameters:
         ///   - doc: The document to render and resolve against.
         ///   - find: The search to rebuild after each render.
-        init(doc: Document, find: FindModel) {
+        ///   - showSource: Where a double-click's source position goes.
+        init(doc: Document, find: FindModel, showSource: @escaping (SourcePosition) -> Void) {
             self.doc = doc
             self.find = find
+            self.showSource = showSource
         }
 
         private var isLoaded = false
@@ -165,6 +183,25 @@ struct PreviewView: NSViewRepresentable {
                 push(pending, to: webView, keepScroll: false)
                 self.pending = nil
             }
+        }
+
+        // MARK: Double-click to source
+
+        /// Passes on the source position of a double-click in the page.
+        ///
+        /// Only `preview.js` can post this: the CSP stops any script a document
+        /// brings from running, and `frame-src 'none'` keeps out frames, which
+        /// would otherwise see the handler too. The values are checked all the
+        /// same, by `SourcePosition(message:)`; at worst they move the caret.
+        ///
+        /// - Parameter message: `{line, word, before}` from the main frame.
+        func userContentController(
+            _ userContentController: WKUserContentController,
+            didReceive message: WKScriptMessage
+        ) {
+            guard message.frameInfo.isMainFrame,
+                  let position = SourcePosition(message: message.body) else { return }
+            MainActor.assumeIsolated { showSource(position) }
         }
 
         // MARK: Link handling

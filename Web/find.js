@@ -14,7 +14,7 @@ import * as outline from './outline.js'
  * to a 1px box for accessibility — so an unfiltered walk also finds each
  * equation's TeX source and scrolls to a match nobody can see.
  */
-const SKIP = '.katex-mathml, script, style'
+export const SKIP = '.katex-mathml, script, style'
 
 /**
  * Elements that end a run of text.
@@ -65,7 +65,7 @@ function escapeForRegExp(text) {
  * @param {string} text - Any string.
  * @returns {string} The same length, with ASCII punctuation and plain spaces.
  */
-function fold(text) {
+export function fold(text) {
   return text
     .replace(/[‘’‛]/g, "'")
     .replace(/[“”]/g, '"')

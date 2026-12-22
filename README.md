@@ -87,6 +87,9 @@ it is the shorter road if you have the tools already.
   heading of its level or higher; ⌥-click collapses the whole document to its
   outline, and ⌥-click again opens it. Find still matches inside a fold and
   opens it to show you the match, as does a link that points into one.
+- **Double-click to edit**: double-click a word in the reading pane and the
+  editor opens with that word selected in the Markdown source. A double-click
+  on a heading leaves its fold as it was.
 - **Follows the system** between light and dark
 - **Watches the open file** and re-renders on save, keeping your scroll
   position — so it works as a live preview for whatever editor you actually use.
