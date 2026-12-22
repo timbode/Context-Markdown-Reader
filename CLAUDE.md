@@ -20,6 +20,14 @@ Consequences:
   codesigning` finds none — so there is nothing to sign with and ad-hoc is as
   far as this build reaches. Buying into the Developer Program is the whole of
   the remaining work; the tooling is already here.
+- **The macOS 27 SDK cannot build the app without Xcode.** It turns SwiftUI's
+  `@State` into a macro, and the Command Line Tools ship no plugin to expand it
+  (`plugin for module 'SwiftUIMacros' not found`). The Tools that brought it
+  (27.2) still install the 26 SDK beside it, so `build.sh` switches to
+  `MacOSX26.sdk` whenever the default SDK is 27 or later, and a set `SDKROOT`
+  overrides that. When a Tools update drops the 26 SDK, the build stops with a
+  message rather than with eight compiler errors; the way on from there is
+  either Xcode or a `ContentView` without `@State`, which is used there once.
 - `swiftc` defaults to Swift 5 language mode, so strict concurrency is not
   enforced. That's why `MainActor.assumeIsolated` appears in delegate
   callbacks rather than a full actor-isolation refactor.

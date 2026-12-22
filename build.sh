@@ -23,6 +23,20 @@ if [ ! -x "$ESBUILD" ]; then
   exit 1
 fi
 
+# The macOS 27 SDK makes SwiftUI's @State a macro, and the Command Line Tools
+# ship no plugin to expand it, so every @State fails to compile against it.
+# Build against the macOS 26 SDK, which the same Tools install beside it, unless
+# SDKROOT names another.
+SDK="${SDKROOT:-$(xcrun --show-sdk-path)}"
+if [ -z "${SDKROOT:-}" ] && [ "$(xcrun --show-sdk-version | cut -d. -f1)" -ge 27 ]; then
+  SDK="$(dirname "$SDK")/MacOSX26.sdk"
+  if [ ! -d "$SDK" ]; then
+    echo "error: SwiftUI's @State does not compile against the macOS 27 SDK without" >&2
+    echo "       Xcode, and there is no macOS 26 SDK at $SDK — set SDKROOT to one" >&2
+    exit 1
+  fi
+fi
+
 echo "==> Cleaning"
 rm -rf "$APP"
 mkdir -p "$CONTENTS/MacOS" "$WEB/katex/fonts"
@@ -39,12 +53,13 @@ cp "$KATEX/katex.min.css" "$WEB/katex/"
 # stacks, so shipping woff/ttf as well would just be dead weight.
 cp "$KATEX"/fonts/*.woff2 "$WEB/katex/fonts/"
 
-echo "==> Compiling Swift"
+echo "==> Compiling Swift against $(basename "$(realpath "$SDK")")"
 # -module-name matters here: swiftc otherwise names the module after the output
 # binary, and a module called "Context" shadows the `Context` typealias that
 # NSViewRepresentable gives every makeNSView(context:). Any module name that
 # isn't also a type in this target will do.
 swiftc -O -parse-as-library \
+  -sdk "$SDK" \
   -module-name ContextReader \
   -target "arm64-apple-macos$MIN_MACOS" \
   -o "$CONTENTS/MacOS/Context" \
